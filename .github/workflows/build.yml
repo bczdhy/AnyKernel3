@@ -305,6 +305,20 @@ jobs:
           clone_with_retry https://github.com/WildKernels/AnyKernel3.git AnyKernel3 -b "$ANYKERNEL_BRANCH"
           rm -rf AnyKernel3/.git
 
+          if [ "${{ inputs.android_version }}-${{ inputs.kernel_version }}" = "android15-6.6" ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("AnyKernel3/anykernel.sh")
+          script = path.read_text()
+          marker = "# boot install\n"
+          if script.count(marker) != 1:
+              raise SystemExit("Unable to locate AnyKernel3 boot install marker")
+          script = script.replace(marker, marker + "patch_cmdline arm64.nomte arm64.nomte\n", 1)
+          path.write_text(script, newline="\n")
+          PY
+          fi
+
           echo "准备补丁资源..."
           clone_with_retry https://github.com/WildKernels/kernel_patches.git kernel_patches
           clone_with_retry https://github.com/ShirkNeko/SukiSU_patch.git SukiSU_patch
@@ -1970,15 +1984,20 @@ jobs:
         run: |
           gzip -n -k -f -9 ./Image > ./Image.gz
 
-          $MKBOOTIMG --header_version 4 --kernel Image --output boot.img
+          CMDLINE_ARGS=()
+          if [ "${{ inputs.android_version }}-${{ inputs.kernel_version }}" = "android15-6.6" ]; then
+            CMDLINE_ARGS+=(--cmdline arm64.nomte)
+          fi
+
+          $MKBOOTIMG --header_version 4 --kernel Image --output boot.img "${CMDLINE_ARGS[@]}"
           $AVBTOOL add_hash_footer --partition_name boot --partition_size $((64 * 1024 * 1024)) --image boot.img --algorithm SHA256_RSA2048 --key $BOOT_SIGN_KEY_PATH
           cp ./boot.img ../${{ inputs.android_version }}-${{ inputs.kernel_version }}.${NAME_SUBLEVEL}-${{ inputs.os_patch_level }}-boot.img
 
-          $MKBOOTIMG --header_version 4 --kernel Image.gz --output boot-gz.img
+          $MKBOOTIMG --header_version 4 --kernel Image.gz --output boot-gz.img "${CMDLINE_ARGS[@]}"
           $AVBTOOL add_hash_footer --partition_name boot --partition_size $((64 * 1024 * 1024)) --image boot-gz.img --algorithm SHA256_RSA2048 --key $BOOT_SIGN_KEY_PATH
           cp ./boot-gz.img ../${{ inputs.android_version }}-${{ inputs.kernel_version }}.${NAME_SUBLEVEL}-${{ inputs.os_patch_level }}-boot-gz.img
 
-          $MKBOOTIMG --header_version 4 --kernel Image.lz4 --output boot-lz4.img
+          $MKBOOTIMG --header_version 4 --kernel Image.lz4 --output boot-lz4.img "${CMDLINE_ARGS[@]}"
           $AVBTOOL add_hash_footer --partition_name boot --partition_size $((64 * 1024 * 1024)) --image boot-lz4.img --algorithm SHA256_RSA2048 --key $BOOT_SIGN_KEY_PATH
           cp ./boot-lz4.img ../${{ inputs.android_version }}-${{ inputs.kernel_version }}.${NAME_SUBLEVEL}-${{ inputs.os_patch_level }}-boot-lz4.img
 
